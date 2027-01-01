@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as path from "path";
 import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
 import { ArchiveType, DownloadedAsset, PackageKind, ReleaseAsset } from "./types";
@@ -67,7 +69,15 @@ async function downloadAsset(
   const downloadedPath = await tc.downloadTool(asset.url);
 
   if (kind !== "archive") {
-    return { path: downloadedPath, name: asset.name, kind };
+    const ext = path.extname(asset.name).toLowerCase();
+    const installerPath =
+      ext && !downloadedPath.toLowerCase().endsWith(ext)
+        ? `${downloadedPath}${ext}`
+        : downloadedPath;
+    if (installerPath !== downloadedPath) {
+      await fs.promises.rename(downloadedPath, installerPath);
+    }
+    return { path: installerPath, name: asset.name, kind };
   }
 
   const extractedPath = await extractTool(

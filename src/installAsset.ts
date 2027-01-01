@@ -108,7 +108,10 @@ async function installDmg(dmgPath: string): Promise<string> {
 
     const sourceApp = path.join(mountDir, appName);
     const destApp = path.join("/Applications", appName);
-    await fs.promises.cp(sourceApp, destApp, { recursive: true });
+    await fs.promises.cp(sourceApp, destApp, {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
     core.addPath(path.join(destApp, "Contents", "MacOS"));
     return destApp;
   } finally {
