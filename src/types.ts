@@ -9,7 +9,21 @@ type ArchiveType =
   | "application/octet-stream"
   | "application/x-compressed"
   | "application/x-zip-compressed"
+  | "application/x-debian-package"
+  | "application/vnd.debian.binary-package"
+  | "application/x-apple-diskimage"
+  | "application/x-msdownload"
+  | "application/x-msi"
+  | "application/x-ms-installer"
   | "binary/octet-stream";
+
+type PackageKind = "archive" | "snap" | "deb" | "dmg" | "msi" | "unsupported";
+
+type DownloadedAsset = {
+  path: string;
+  name: string;
+  kind: PackageKind;
+};
 
 type ReleaseAsset = {
   name: string;
@@ -22,4 +36,11 @@ type Release = {
   assets: ReleaseAsset[];
 };
 
-export { Repository, ArchiveType, ReleaseAsset, Release };
+export {
+  Repository,
+  ArchiveType,
+  PackageKind,
+  DownloadedAsset,
+  ReleaseAsset,
+  Release,
+};
