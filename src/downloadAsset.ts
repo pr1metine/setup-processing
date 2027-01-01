@@ -1,22 +1,50 @@
+import * as fs from "fs";
+import * as path from "path";
 import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
-import { ArchiveType, ReleaseAsset } from "./types";
+import { ArchiveType, DownloadedAsset, PackageKind, ReleaseAsset } from "./types";
+
+const INSTALLER_PRIORITY: Partial<Record<NodeJS.Platform, PackageKind[]>> = {
+  linux: ["snap", "deb", "archive"],
+  darwin: ["dmg", "archive"],
+  win32: ["msi", "archive"],
+};
+
+function getPackageKind(assetName: string): PackageKind {
+  const lower = assetName.toLowerCase();
+  if (lower.endsWith(".snap")) {
+    return "snap";
+  }
+  if (lower.endsWith(".deb")) {
+    return "deb";
+  }
+  if (lower.endsWith(".dmg")) {
+    return "dmg";
+  }
+  if (lower.endsWith(".msi")) {
+    return "msi";
+  }
+  if (lower.endsWith(".flatpak")) {
+    return "unsupported";
+  }
+  return "archive";
+}
 
 /**
  * Download a specified asset from a GitHub Release.
  *
  * If no assetName is given, `setup-processing` tries to infer the
- * assetName. It does so based on the OS and CPU architecture of
- * the GitHub runner.
+ * assetName based on the OS and CPU architecture of the GitHub runner,
+ * preferring native installers (.snap, .deb, .dmg, .msi) when available.
  *
  * @param assets Available assets for a Processing release
  * @param assetName Name of the specified asset to be downloaded
- * @returns Path to extracted asset
+ * @returns Downloaded asset metadata and path (extracted for archives)
  */
 async function downloadAsset(
   assets: ReleaseAsset[],
   assetName?: string
-): Promise<string> {
+): Promise<DownloadedAsset> {
   let asset = getAssetByName(assets, assetName);
   if (asset === undefined) {
     throw new Error(
@@ -30,31 +58,61 @@ async function downloadAsset(
       `
     );
   }
+  const kind = getPackageKind(asset.name);
+  if (kind === "unsupported") {
+    throw new Error(
+      `Unsupported installer format for asset "${asset.name}". Please specify a different asset-name.`
+    );
+  }
+
   core.info(`Downloading release asset "${asset.name}"`);
+  const downloadedPath = await tc.downloadTool(asset.url);
 
-  let path = await extractTool(
-    await tc.downloadTool(asset.url),
-    asset.content_type
+  if (kind !== "archive") {
+    const ext = path.extname(asset.name).toLowerCase();
+    const installerPath =
+      ext && !downloadedPath.toLowerCase().endsWith(ext)
+        ? `${downloadedPath}${ext}`
+        : downloadedPath;
+    if (installerPath !== downloadedPath) {
+      await fs.promises.rename(downloadedPath, installerPath);
+    }
+    return { path: installerPath, name: asset.name, kind };
+  }
+
+  const extractedPath = await extractTool(
+    downloadedPath,
+    asset.content_type,
+    asset.name
   );
-
-  return path;
+  return { path: extractedPath, name: asset.name, kind };
 }
 
 function getAssetByName(
   assets: ReleaseAsset[],
-  assetName?: string
+  assetName?: string,
+  os: NodeJS.Platform = process.platform,
+  arch: NodeJS.Architecture = process.arch
 ): ReleaseAsset | undefined {
-  if (assetName === undefined) {
-    core.info(
-      `Infering correct asset file name (os=${process.platform}, arch=${process.arch})...`
-    );
-    let matchers = getMatchers(process.platform, process.arch);
-    return assets.find((asset) =>
-      matchers.every((matcher) => asset.name.match(matcher) !== null)
-    );
+  if (assetName !== undefined) {
+    return assets.find((asset) => asset.name === assetName);
   }
 
-  return assets.find((asset) => asset.name === assetName);
+  core.info(`Infering correct asset file name (os=${os}, arch=${arch})...`);
+  const matchers = getMatchers(os, arch);
+  const matching = assets.filter((asset) =>
+    matchers.every((matcher) => asset.name.match(matcher) !== null)
+  );
+  const priority = INSTALLER_PRIORITY[os] ?? ["archive"];
+  for (const preferredKind of priority) {
+    const match = matching.find(
+      (asset) => getPackageKind(asset.name) === preferredKind
+    );
+    if (match !== undefined) {
+      return match;
+    }
+  }
+  return undefined;
 }
 function getMatchers(os: NodeJS.Platform, arch: NodeJS.Architecture): RegExp[] {
   let out = new Array<RegExp>();
@@ -89,20 +147,43 @@ function getMatchers(os: NodeJS.Platform, arch: NodeJS.Architecture): RegExp[] {
 
   return out;
 }
-function extractTool(path: string, type: ArchiveType): Promise<string> {
+function extractTool(
+  downloadPath: string,
+  type: ArchiveType,
+  assetName: string
+): Promise<string> {
+  const lower = assetName.toLowerCase();
   switch (type) {
     case "application/x-zip-compressed":
-    case "binary/octet-stream":
-      core.warning(`Asset type of ${path} is "${type}". Assumed to be zip`);
+      core.warning(
+        `Asset type of ${downloadPath} is "${type}". Assumed to be zip`
+      );
     case "application/zip":
-      return tc.extractZip(path, "extracted-processing");
+      return tc.extractZip(downloadPath, "extracted-processing");
+
+    case "application/x-compressed":
+      core.warning(
+        `Asset type of ${downloadPath} is "${type}". Assumed to be gzip`
+      );
+    case "application/gzip":
+      return tc.extractTar(downloadPath, "extracted-processing");
 
     case "application/octet-stream":
-    case "application/x-compressed":
-      core.warning(`Asset type of ${path} is "${type}". Assumed to be gzip`);
-    case "application/gzip":
-      return tc.extractTar(path, "extracted-processing");
+    case "binary/octet-stream":
+      if (lower.endsWith(".zip")) {
+        return tc.extractZip(downloadPath, "extracted-processing");
+      }
+      core.warning(
+        `Asset type of ${downloadPath} is "${type}". Assumed to be gzip`
+      );
+      return tc.extractTar(downloadPath, "extracted-processing");
+
+    default:
+      throw new Error(
+        `Asset "${assetName}" with content type "${type}" is not a supported archive`
+      );
   }
 }
 
+export { getPackageKind, getAssetByName };
 export default downloadAsset;

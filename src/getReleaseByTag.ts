@@ -82,15 +82,23 @@ const isFulfilled = <T>(
   input: PromiseSettledResult<T>
 ): input is PromiseFulfilledResult<T> => input.status === "fulfilled";
 
+const SUPPORTED_ARCHIVE_TYPES: ReadonlySet<string> = new Set([
+  "application/zip",
+  "application/gzip",
+  "application/octet-stream",
+  "application/x-compressed",
+  "application/x-zip-compressed",
+  "application/x-debian-package",
+  "application/vnd.debian.binary-package",
+  "application/x-apple-diskimage",
+  "application/x-msdownload",
+  "application/x-msi",
+  "application/x-ms-installer",
+  "binary/octet-stream",
+]);
+
 function getArchiveType(content_type: string): ArchiveType {
-  if (
-    content_type !== "application/zip" &&
-    content_type !== "application/gzip" &&
-    content_type !== "application/octet-stream" &&
-    content_type !== "application/x-compressed" &&
-    content_type !== "application/x-zip-compressed" &&
-    content_type !== "binary/octet-stream"
-  ) {
+  if (!SUPPORTED_ARCHIVE_TYPES.has(content_type)) {
     throw new Error(
       `Unsupported archive type: ${content_type}. Please file an issue`
     );
@@ -99,4 +107,5 @@ function getArchiveType(content_type: string): ArchiveType {
   return <ArchiveType>content_type;
 }
 
+export { getArchiveType };
 export default getReleaseByTag;

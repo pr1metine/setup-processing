@@ -43,11 +43,15 @@ async function run() {
       assetName ?? "(Infered, none given)"
     }...`
   );
-  const downloadPath = await downloadAsset(release.assets, assetName);
-  core.debug(`Downloaded release asset at ${downloadPath}`);
+  const downloaded = await downloadAsset(release.assets, assetName);
+  core.debug(`Downloaded release asset at ${downloaded.path}`);
 
   core.debug(`Attempting to install...`);
-  const installPath = await installAsset(downloadPath, semverTag);
+  const installPath = await installAsset(
+    downloaded.path,
+    semverTag,
+    downloaded.kind
+  );
   core.setOutput("install-dir", installPath);
 
   core.info(`Processing successfully installed!`);
@@ -63,14 +67,6 @@ async function run() {
     if (semver === null) {
       throw new Error(
         `Could not coerce revision number to semver: number=${matches[1]}. Please file an issue`
-      );
-    }
-
-    if (semver.compare("1300.0.0") >= 0) {
-      // If given version is older than rev 1300
-
-      throw new Error(
-        `Unfortunately, this plugin does not support Processing revisions 1300 or newer. Please install the official snap distributions of Processing instead.`
       );
     }
 
